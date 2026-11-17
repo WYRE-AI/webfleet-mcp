@@ -159,6 +159,15 @@ function hostAllowed(req: IncomingMessage, allowed: ReadonlySet<string> | null):
   return allowed.has(withoutPort);
 }
 
+/** The request path, or undefined when the request target is not a valid URL (for example `//[`). */
+function requestPathname(req: IncomingMessage): string | undefined {
+  try {
+    return new URL(req.url || '/', 'http://localhost').pathname;
+  } catch {
+    return undefined;
+  }
+}
+
 class BodyTooLargeError extends Error {}
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -201,7 +210,12 @@ export async function startHttpServer(config: HttpConfig = resolveHttpConfig()):
   const toolset = getDefaultToolset();
 
   const httpServer = createHttpServer(async (req, res) => {
-    const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    const pathname = requestPathname(req);
+    if (pathname === undefined) {
+      // Answered before any other handling; the raw target is deliberately not logged.
+      sendJson(res, 400, { error: 'Bad request' });
+      return;
+    }
 
     if (pathname === '/health') {
       // Liveness only: unauthenticated, reads no credentials.

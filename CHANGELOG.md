@@ -29,6 +29,7 @@ Released versions are appended by semantic-release from Conventional Commits.
 
 ### Fixed
 
+- A malformed request target (for example `//[`) is answered with 400 instead of throwing before the Host and gateway checks and crashing the process.
 - `webfleet_events` sends `resolved` and `acknowledged` as `1`/`0`, the values the reference documents, instead of `true`/`false`.
 - `webfleet_speeding_events` and `webfleet_acceleration_events` require one of objectno, objectuid, objectgroupname, driverno, driveruid, or drivergroupname, as the reference does; `webfleet_acceleration_events` now accepts `objectgroupname`.
 - `webfleet_logbook` describes `tripid` as selecting one finished trip, not as a replication high-water mark.

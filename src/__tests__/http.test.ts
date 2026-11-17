@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCredentials } from '../client.js';
 import { isGatewayMode, resetGatewayLock } from '../config.js';
@@ -173,6 +173,21 @@ describe('HTTP transport', () => {
     expect(JSON.parse(body)).toMatchObject({ status: 'ok', mode: 'gateway' });
     expect(body).not.toContain(FAKE_API_KEY);
     expect(body).not.toContain(FAKE_PASSWORD);
+  });
+
+  it('answers 400 to a malformed request target and keeps serving', async () => {
+    const port = await listen();
+    const reply = await new Promise<string>((resolve, reject) => {
+      const socket = connect(port, '127.0.0.1', () => socket.write('GET //[ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n'));
+      socket.once('data', (chunk) => {
+        socket.destroy();
+        resolve(chunk.toString());
+      });
+      socket.on('error', reject);
+      socket.setTimeout(2000, () => socket.destroy(new Error('timed out waiting for a response')));
+    });
+    expect(reply.split('\r\n')[0]).toBe('HTTP/1.1 400 Bad Request');
+    expect((await realFetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
   });
 
   it('rejects /mcp without a valid S2S header', async () => {
