@@ -31,6 +31,8 @@ Released versions are appended by semantic-release from Conventional Commits.
 
 ### Fixed
 
+- Default upstream timeout is 300 s (the WEBFLEET.connect reference recommendation), not 60 s.
+- The per-identity serialize queue is capped (`MAX_PENDING_PER_IDENTITY`); further calls are refused locally instead of growing without limit.
 - `MCP_ALLOW_INSECURE_DEV=1` is refused at startup when `NODE_ENV=production` (keap-mcp parity).
 - Env-mode passwords are trimmed the same way gateway `X-Webfleet-Password` headers are, so leading/trailing whitespace no longer differs by auth mode.
 - `webfleet_raw_request` sends boolean parameters as `1`/`0`, matching WEBFLEET.connect (e.g. `resolved` / `acknowledged` on `showEventReportExtern`).

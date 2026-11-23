@@ -50,10 +50,11 @@ export const MAX_BODY_BYTES = 1024 * 1024;
  * WEBFLEET.connect serialises requests per account/username and answers a
  * new one with error 8015 while an earlier one is still running, so an early
  * client-side abort only makes the next call fail. The reference recommends
- * a 300 s timeout; 60 s is the default here, 300 s the maximum.
+ * a 300 s timeout; that is the default and the maximum here. After a timeout
+ * the same credentials are held back for 10 s locally.
  */
 export function requestTimeoutMs(): number {
-  return positiveInt(process.env.WEBFLEET_REQUEST_TIMEOUT_MS, 60_000, 300_000);
+  return positiveInt(process.env.WEBFLEET_REQUEST_TIMEOUT_MS, 300_000, 300_000);
 }
 
 export function maxResponseChars(): number {

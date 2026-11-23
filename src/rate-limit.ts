@@ -18,16 +18,20 @@
  *   limit interval (window / limit), so a repeated identical call is answered
  *   locally instead of spending the budget.
  * State is per process and bounded: expired throttle keys and holds are swept,
- * every map has a size cap, and every cache entry is charged a minimum size.
+ * every map has a size cap, the per-identity serialize queue has a pending-call
+ * depth cap, and every cache entry is charged a minimum size.
  * Every map key is a SHA-256 hash, so no credential is held here in clear text.
  */
 import { createHash } from 'node:crypto';
+import { ThrottleError } from './types.js';
 
 export const MAX_CACHE_ENTRY_CHARS = 1024 * 1024;
 export const MAX_CACHE_TOTAL_CHARS = 16 * 1024 * 1024;
 /** Charged per cache entry whatever its body size, so tiny (empty) results cannot pile up. */
 export const MIN_CACHE_ENTRY_CHARS = 1024;
 export const MAX_SLOT_KEYS = 50_000;
+/** Max in-flight + queued serialize calls per credential identity. */
+export const MAX_PENDING_PER_IDENTITY = 32;
 
 export function hashKey(...parts: string[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -165,23 +169,59 @@ export function cacheSet(key: string, value: unknown, bodyChars: number, ttlMs: 
   cachedChars += chars;
 }
 
-const chains = new Map<string, Promise<unknown>>();
+interface ChainState {
+  tail: Promise<unknown>;
+  /** In-flight plus queued calls that have entered serialize for this key. */
+  pending: number;
+}
 
-/** Runs fn after every earlier call with the same key has settled. */
+const chains = new Map<string, ChainState>();
+
+/**
+ * Runs fn after every earlier call with the same key has settled. Refuses
+ * (ThrottleError) when the per-identity pending depth would exceed
+ * MAX_PENDING_PER_IDENTITY, so a busy credential set cannot grow the queue
+ * without limit.
+ */
 export function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const previous = chains.get(key) ?? Promise.resolve();
+  let state = chains.get(key);
+  if (!state) {
+    state = { tail: Promise.resolve(), pending: 0 };
+    chains.set(key, state);
+  }
+  if (state.pending >= MAX_PENDING_PER_IDENTITY) {
+    return Promise.reject(
+      new ThrottleError(
+        `Not sent: too many WEBFLEET.connect requests are already queued for these credentials (max ${MAX_PENDING_PER_IDENTITY}). Retry after in-flight requests finish.`,
+        1,
+      ),
+    );
+  }
+  state.pending += 1;
+  const previous = state.tail;
   const run = previous.then(fn, fn);
-  const tail = run.catch(() => undefined);
-  chains.set(key, tail);
-  void tail.then(() => {
-    if (chains.get(key) === tail) chains.delete(key);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  state.tail = settled;
+  void settled.then(() => {
+    const current = chains.get(key);
+    if (!current) return;
+    current.pending -= 1;
+    if (current.pending <= 0 && current.tail === settled) chains.delete(key);
   });
   return run;
 }
 
 /** Test-only. */
-export function rateLimitSizes(): { slotKeys: number; cacheEntries: number } {
-  return { slotKeys: sent.size, cacheEntries: cache.size };
+export function rateLimitSizes(): { slotKeys: number; cacheEntries: number; pendingIdentities: number } {
+  return { slotKeys: sent.size, cacheEntries: cache.size, pendingIdentities: chains.size };
+}
+
+/** Test-only: pending depth for one serialize key (0 if idle). */
+export function pendingDepth(key: string): number {
+  return chains.get(key)?.pending ?? 0;
 }
 
 /** Test-only. */

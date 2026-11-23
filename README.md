@@ -51,8 +51,8 @@ The catalog is one table in [`src/tools/catalog.ts`](src/tools/catalog.ts); the 
 
 Webfleet blocks an action once its limit is exceeded and keeps blocking until no request arrives for a full window; repeated overload can get a client's limits lowered or its access revoked. This server therefore:
 
-- **throttles** each action per tenant account and its API key to its documented limit and refuses locally (`Not sent: ... Retry in Ns`) instead of sending a request that would be rejected. Users of one account share its budget. A budget is never shared across accounts, even when they use the same (partner) API key, and never keyed on the account name alone. A request Webfleet rejects as authentication or access failure (401/403 or codes 1101/1105/1106/8014/45) refunds its slot, so a wrong password cannot spend another user's budget;
-- **serialises** requests per exact credential set, which covers the reference's per account/username rule (error 8015 otherwise);
+- **throttles** each action per tenant account and its API key (`account` + `apiKey` + action) to its documented limit and refuses locally (`Not sent: ... Retry in Ns`) instead of sending a request that would be rejected. Users of one account share its budget. A budget is never shared across accounts, even when they use the same (partner) API key, and never keyed on the account name alone. A request Webfleet rejects as authentication or access failure (401/403 or codes 1101/1105/1106/8014/45) refunds its slot, so a wrong password cannot spend another user's budget;
+- **serialises** requests per exact credential set, which covers the reference's per account/username rule (error 8015 otherwise), with a pending-call depth cap per identity so the queue cannot grow without limit;
 - **backs off** for 10 s after a request times out or is cancelled: Webfleet may still be running it and would answer the next request for that user with 8015, so the next call for the same credentials is refused locally until then;
 - **caches** successful responses per exact credential set and request for one limit interval (60 s for a 1/min action, 10 s for 6/min, 6 s for 10/min), so a repeated identical call is answered locally.
 
@@ -89,7 +89,7 @@ Every tool declares a `read`, `write`, or `admin` tier. This server ships only `
 | `MCP_ALLOWED_HOSTS` | unset | Optional `Host` header allowlist for `/mcp`. |
 | `CONDUIT_S2S_SECRET` | unset | Required for HTTP. 32+ characters, not a placeholder (`openssl rand -hex 32`). Never logged. |
 | `MCP_ALLOW_INSECURE_DEV` | unset | `1` = local development without S2S; binds 127.0.0.1 only. |
-| `WEBFLEET_REQUEST_TIMEOUT_MS` | `60000` | Upstream timeout (max 300000, the reference's recommendation). After a timeout the same credentials are held back for 10 s (Webfleet may still be running the request and would answer 8015). |
+| `WEBFLEET_REQUEST_TIMEOUT_MS` | `300000` | Upstream timeout (default and max 300000, the reference's recommendation). After a timeout the same credentials are held back for 10 s (Webfleet may still be running the request and would answer 8015). |
 | `WEBFLEET_MAX_RESPONSE_CHARS` | `60000` | Tool output cap (redacted first, then measured). |
 | `WEBFLEET_MAX_UPSTREAM_BYTES` | `4194304` (4 MiB) | Upstream body cap, enforced while streaming (max 128 MiB). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. Logs go to stderr and are redacted. |

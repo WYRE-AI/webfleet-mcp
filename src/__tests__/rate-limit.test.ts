@@ -1,7 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runWithCredentials } from '../client.js';
 import { lockGatewayMode, resetGatewayLock } from '../config.js';
-import { cacheGet, cacheSet, heldFor, holdOff, MAX_CACHE_TOTAL_CHARS, MAX_SLOT_KEYS, MIN_CACHE_ENTRY_CHARS, rateLimitSizes, takeSlot } from '../rate-limit.js';
+import {
+  cacheGet,
+  cacheSet,
+  heldFor,
+  holdOff,
+  MAX_CACHE_TOTAL_CHARS,
+  MAX_PENDING_PER_IDENTITY,
+  MAX_SLOT_KEYS,
+  MIN_CACHE_ENTRY_CHARS,
+  pendingDepth,
+  rateLimitSizes,
+  serialize,
+  takeSlot,
+} from '../rate-limit.js';
+import { ThrottleError } from '../types.js';
 import { getDefaultToolset } from '../tools/index.js';
 import { always, basicOf, clearEnvCredentials, CREDS, jsonResponse, mockWebfleet, setEnvCredentials, textOf, webfleetError } from './helpers.js';
 
@@ -69,13 +83,20 @@ describe('per-account throttle (documented request limits)', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('a shared API key is never a shared budget: each account keeps its own (a partner key spans many tenants)', async () => {
+  it('two accounts that share one API key do not throttle each other (budget is account+apiKey, never apiKey alone)', async () => {
     lockGatewayMode();
     clearEnvCredentials();
+    const sharedKey = 'partner-apikey-not-real-000000000000'; // exactly 36 chars
+    const a = { ...CREDS, account: 'tenant-a', apiKey: sharedKey };
+    const b = { ...CREDS, account: 'tenant-b', apiKey: sharedKey };
     const { calls } = mockWebfleet([always(() => jsonResponse([]))]);
-    expect((await runWithCredentials({ ...CREDS, account: 'tenant-a' }, () => trips('d-1'))).isError).toBeFalsy();
-    const res = await runWithCredentials({ ...CREDS, account: 'tenant-b' }, () => trips('d-2'));
+    expect((await runWithCredentials(a, () => trips('d-1'))).isError).toBeFalsy();
+    // Same 1/min action and the same partner key, but a different account: must send.
+    const res = await runWithCredentials(b, () => trips('d-2'));
     expect(res.isError, textOf(res)).toBeFalsy();
+    expect(calls).toHaveLength(2);
+    // Tenant A still has its own budget spent.
+    expect((await runWithCredentials(a, () => trips('d-3'))).isError).toBe(true);
     expect(calls).toHaveLength(2);
   });
 
@@ -301,5 +322,23 @@ describe('serialisation per account/username (WEBFLEET.connect error 8015)', () 
     );
     expect(results.every((r) => !r.isError)).toBe(true);
     expect(maxInFlight).toBe(1);
+  });
+
+  it(`refuses when more than ${MAX_PENDING_PER_IDENTITY} calls are already queued for one identity`, async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const key = 'identity-under-test';
+    const first = serialize(key, async () => {
+      await gate;
+      return 'done';
+    });
+    const queued = Array.from({ length: MAX_PENDING_PER_IDENTITY - 1 }, (_, i) => serialize(key, async () => i));
+    expect(pendingDepth(key)).toBe(MAX_PENDING_PER_IDENTITY);
+    await expect(serialize(key, async () => 'overflow')).rejects.toBeInstanceOf(ThrottleError);
+    await expect(serialize(key, async () => 'overflow')).rejects.toThrow(/too many WEBFLEET\.connect requests are already queued/);
+    release();
+    await expect(first).resolves.toBe('done');
+    await Promise.all(queued);
+    expect(pendingDepth(key)).toBe(0);
   });
 });

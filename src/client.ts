@@ -142,8 +142,8 @@ export async function webfleetGet(rawCreds: WebfleetCredentials, action: Action,
   const { limit, windowMs } = ACTIONS[action];
 
   // Serialisation, back-off, and cache are keyed on the full credential set.
-  // The throttle is per tenant account and its secret API key: never shared
-  // across accounts, never keyed on the guessable account name alone.
+  // The throttle budget is (account, apiKey, action): never API-key-alone
+  // (a partner key spans many tenants), never account-name-alone.
   const identity = hashKey(creds.account, creds.username, creds.password, creds.apiKey);
   const budget = hashKey('budget', creds.account, creds.apiKey, action);
   const cacheKey = hashKey(identity, url.search);
