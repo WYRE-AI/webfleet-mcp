@@ -1,12 +1,13 @@
 /**
- * Every tool in this server is read-only, so `read` is the only tier. The
- * tier machinery is kept identical to the rest of the fleet so Conduit's
- * X-Conduit-Tool-Tiers contract behaves the same here.
+ * Fleet tool-tier contract: every tool declares `read`, `write`, or `admin`.
+ * This sidecar is read-only today (every tool is `read`), and `admin` is off
+ * by default. Conduit's X-Conduit-Tool-Tiers header can only narrow.
  */
-export type ToolTier = 'read';
+export type ToolTier = 'read' | 'write' | 'admin';
 
-export const ALL_TIERS: readonly ToolTier[] = ['read'];
+export const ALL_TIERS: readonly ToolTier[] = ['read', 'write', 'admin'];
 
+/** Admin (and write) stay off unless explicitly configured. */
 export const DEFAULT_TIERS: readonly ToolTier[] = ['read'];
 
 /** Env vars holding the connection for stdio and AUTH_MODE=env. Never read in gateway mode. */

@@ -103,6 +103,21 @@ describe('per-account throttle (documented request limits)', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('a wrong-password call with the same account and API key refunds the shared budget so a valid call is not refused', async () => {
+    lockGatewayMode();
+    clearEnvCredentials();
+    const wrong = { ...CREDS, password: 'wrong-password-not-real' };
+    const { calls } = mockWebfleet([
+      always((call) => (call.headers.authorization === basicOf(CREDS.username, CREDS.password) ? jsonResponse([]) : webfleetError('1101', 'User invalid.', 401))),
+    ]);
+    const failed = await runWithCredentials(wrong, () => trips('d-1'));
+    expect(failed.isError).toBe(true);
+    expect(textOf(failed)).toMatch(/code 1101|password is wrong/);
+    const valid = await runWithCredentials(CREDS, () => trips('d-2'));
+    expect(valid.isError, textOf(valid)).toBeFalsy();
+    expect(calls).toHaveLength(2);
+  });
+
   it('a caller with the same account and username but a wrong password does not queue ahead of the real tenant', async () => {
     lockGatewayMode();
     clearEnvCredentials();
@@ -123,9 +138,17 @@ describe('per-account throttle (documented request limits)', () => {
   });
 
   it('takeSlot records nothing when any key is full', () => {
-    expect(takeSlot(['a', 'b'], 1, 60_000, 0)).toBe(0);
-    expect(takeSlot(['c', 'b'], 1, 60_000, 10_000)).toBe(50_000);
-    expect(takeSlot(['c'], 1, 60_000, 10_000)).toBe(0);
+    expect(takeSlot(['a', 'b'], 1, 60_000, 0).waitMs).toBe(0);
+    expect(takeSlot(['c', 'b'], 1, 60_000, 10_000).waitMs).toBe(50_000);
+    expect(takeSlot(['c'], 1, 60_000, 10_000).waitMs).toBe(0);
+  });
+
+  it('takeSlot.release undoes a recorded slot so the next take succeeds', () => {
+    const first = takeSlot(['k'], 1, 60_000, 0);
+    expect(first.waitMs).toBe(0);
+    expect(takeSlot(['k'], 1, 60_000, 1).waitMs).toBe(59_999);
+    first.release();
+    expect(takeSlot(['k'], 1, 60_000, 2).waitMs).toBe(0);
   });
 });
 
@@ -177,8 +200,8 @@ describe('response cache (one limit interval, exact credentials and request)', (
 
 describe('bounded state (keys come from caller input)', () => {
   it('slot keys whose window has passed are swept', () => {
-    for (let i = 0; i < 100; i++) takeSlot([`old-${i}`], 1, 60_000, 0);
-    takeSlot(['new'], 1, 60_000, 61_000);
+    for (let i = 0; i < 100; i++) expect(takeSlot([`old-${i}`], 1, 60_000, 0).waitMs).toBe(0);
+    expect(takeSlot(['new'], 1, 60_000, 61_000).waitMs).toBe(0);
     expect(rateLimitSizes().slotKeys).toBe(1);
   });
 

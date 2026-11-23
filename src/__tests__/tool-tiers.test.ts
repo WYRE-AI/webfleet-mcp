@@ -35,7 +35,14 @@ describe('tool tiers', () => {
   });
 
   it('rejects unknown tier names loudly', () => {
-    expect(() => parseToolTiers('read,write')).toThrow(/Invalid WEBFLEET_TOOL_TIERS/);
+    expect(() => parseToolTiers('read,foo')).toThrow(/Invalid WEBFLEET_TOOL_TIERS/);
+  });
+
+  it('accepts write and admin names but leaves them off by default', () => {
+    expect([...parseToolTiers(undefined)]).toEqual(['read']);
+    expect([...parseToolTiers('read,write,admin')].sort()).toEqual(['admin', 'read', 'write']);
+    expect(buildToolset(parseToolTiers('admin')).tools).toEqual([]);
+    expect(buildToolset(parseToolTiers('write')).tools).toEqual([]);
   });
 
   it('the tier header can only narrow; empty narrows to nothing', () => {

@@ -51,7 +51,7 @@ The catalog is one table in [`src/tools/catalog.ts`](src/tools/catalog.ts); the 
 
 Webfleet blocks an action once its limit is exceeded and keeps blocking until no request arrives for a full window; repeated overload can get a client's limits lowered or its access revoked. This server therefore:
 
-- **throttles** each action per tenant account and its API key to its documented limit and refuses locally (`Not sent: ... Retry in Ns`) instead of sending a request that would be rejected. Users of one account share its budget. A budget is never shared across accounts, even when they use the same (partner) API key, and never keyed on the account name alone: a slot is spent before Webfleet checks credentials, so such a bucket would let anyone who guesses an account name lock its owner out;
+- **throttles** each action per tenant account and its API key to its documented limit and refuses locally (`Not sent: ... Retry in Ns`) instead of sending a request that would be rejected. Users of one account share its budget. A budget is never shared across accounts, even when they use the same (partner) API key, and never keyed on the account name alone. A request Webfleet rejects as authentication or access failure (401/403 or codes 1101/1105/1106/8014/45) refunds its slot, so a wrong password cannot spend another user's budget;
 - **serialises** requests per exact credential set, which covers the reference's per account/username rule (error 8015 otherwise);
 - **backs off** for 10 s after a request times out or is cancelled: Webfleet may still be running it and would answer the next request for that user with 8015, so the next call for the same credentials is refused locally until then;
 - **caches** successful responses per exact credential set and request for one limit interval (60 s for a 1/min action, 10 s for 6/min, 6 s for 10/min), so a repeated identical call is answered locally.
@@ -74,14 +74,14 @@ Every upstream request sends `Authorization`, `accept: application/json`, and `u
 
 ## Tool tiers
 
-All tools are tier `read`, and `read` is the default (`WEBFLEET_TOOL_TIERS=read`). Conduit's `X-Conduit-Tool-Tiers` header can only narrow the set, and a present-but-empty (or non-`read`) header exposes zero tools.
+Every tool declares a `read`, `write`, or `admin` tier. This server ships only `read` tools (30). The default is `WEBFLEET_TOOL_TIERS=read`, so `write` and `admin` stay off unless explicitly configured. Conduit's `X-Conduit-Tool-Tiers` header can only narrow the set, and a present-but-empty header exposes zero tools.
 
 ## Configuration
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `WEBFLEET_ACCOUNT`, `WEBFLEET_USERNAME`, `WEBFLEET_PASSWORD`, `WEBFLEET_API_KEY` | unset | Connection for stdio and `AUTH_MODE=env`. Ignored in gateway mode. |
-| `WEBFLEET_TOOL_TIERS` | `read` | Comma-separated tiers. Only `read` is valid. |
+| `WEBFLEET_TOOL_TIERS` | `read` | Comma-separated tiers (`read`, `write`, `admin`). Default is `read` only; admin stays off unless listed. |
 | `MCP_TRANSPORT` | `stdio` | `stdio` or `http`. The image sets `http`. |
 | `AUTH_MODE` | `env` | `env` or `gateway`. The image sets `gateway`. |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address. The image sets `0.0.0.0`. |

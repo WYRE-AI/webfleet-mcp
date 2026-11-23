@@ -14,6 +14,7 @@ Released versions are appended by semantic-release from Conventional Commits.
 - 30 read-tier tools: `webfleet_status` (local), one tool per documented read action (28: objects, vehicles, object groups and memberships, nearest vehicles, contracts, object features, trips, trip summary, tracks, logbook, standstills, idle exceptions, working times, events, speeding and acceleration events, drivers, driver groups and memberships, object and driver KPIs, addresses, address groups and memberships, orders, order waypoints, messages), and `webfleet_raw_request` limited to the same actions.
 - Parameters, enums, lengths, and limits follow the WEBFLEET.connect 1.76.0 Reference Guide. The shared date range filter is validated (pattern vs. from/to vs. year/month/day); `tripid` and `orderid` are accepted in place of a date range where the reference allows it. `columnfilter` is offered on every tool.
 - Client-side protection for Webfleet's request limits: a throttle per action for each tenant account and its API key, per-credential-set request serialisation (error 8015), a 10 s back-off per credential set after a request times out or is cancelled, and a one-interval response cache per exact credential set and request.
+- Fleet tool-tier contract: every tool declares `read`, `write`, or `admin`. Default is `read` only (admin off). This release exposes 30 read tools and no write or admin tools.
 - Vendor errors surface the HTTP status, the WEBFLEET.connect response code, the vendor message, and a hint for actionable codes. "No data" (63, 9198) is an empty list.
 
 ### Changed
@@ -29,6 +30,7 @@ Released versions are appended by semantic-release from Conventional Commits.
 
 ### Fixed
 
+- A failed authentication or access check (HTTP 401/403 or WEBFLEET.connect codes 1101/1105/1106/8014/45) refunds the per-account throttle slot, so a wrong password cannot spend another user's shared budget for the same account and API key.
 - A malformed request target (for example `//[`) is answered with 400 instead of throwing before the Host and gateway checks and crashing the process.
 - `webfleet_events` sends `resolved` and `acknowledged` as `1`/`0`, the values the reference documents, instead of `true`/`false`.
 - `webfleet_speeding_events` and `webfleet_acceleration_events` require one of objectno, objectuid, objectgroupname, driverno, driveruid, or drivergroupname, as the reference does; `webfleet_acceleration_events` now accepts `objectgroupname`.
@@ -52,7 +54,7 @@ Released versions are appended by semantic-release from Conventional Commits.
 - Redirects are never followed (`redirect: "manual"`; any 3xx is an error). Upstream bodies are capped at 4 MiB while streaming.
 - Gateway mode (`AUTH_MODE=gateway`, the image default) reads the connection only from `X-Webfleet-Account`, `X-Webfleet-Username`, `X-Webfleet-Password`, and `X-Webfleet-Api-Key`, requires all four, and never reads the environment; the process is locked to gateway mode once the HTTP server starts.
 - The password, API key, and Basic Auth token are redacted from tool output, tool errors, and logs, including their JSON-escaped and URL-encoded forms.
-- Serialisation, back-off, and cache are keyed on the full credential set; the throttle on the tenant account plus its secret API key. No bucket is shared across accounts or keyed on the account name alone, so a caller with another tenant's account name cannot spend or observe its budget.
+- Serialisation, back-off, and cache are keyed on the full credential set; the throttle on the tenant account plus its secret API key. No bucket is shared across accounts or keyed on the account name alone. Auth and access failures refund their throttle slot so a wrong password cannot deny another user of the same account.
 - Throttle and cache state is bounded: expired throttle keys are swept, the key count is capped, and every cache entry is charged at least 1 KiB, so caller-chosen keys cannot grow memory without limit.
 - HTTP fails closed without a real `CONDUIT_S2S_SECRET` (32+ characters, no placeholders); `X-Conduit-Tool-Tiers` can only narrow the tool set (empty header = zero tools); 1 MiB request cap; listener defaults to 127.0.0.1.
 - Dockerfile pins the base image by digest, installs with `npm ci --ignore-scripts`, runs as a non-root user, and bakes in no secret. CI uses `--ignore-scripts` and `persist-credentials: false`; release uses the pinned reusable workflow with `fail-on-severity: HIGH,CRITICAL`; gitleaks scans full history.

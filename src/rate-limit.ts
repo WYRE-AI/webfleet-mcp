@@ -6,9 +6,10 @@
  * - throttles every action per tenant account and its API key, refusing
  *   locally instead of sending a request that would be rejected. A bucket is
  *   never shared across accounts (one partner API key can serve many
- *   tenants), and never keyed on the account name alone: a slot is spent
- *   before Webfleet checks credentials, so such a bucket would let anyone who
- *   guesses an account name lock its owner out;
+ *   tenants), and never keyed on the account name alone (that would let
+ *   anyone who guesses an account name lock its owner out). A slot taken for
+ *   a request that Webfleet rejects as authentication or access failure is
+ *   refunded, so a wrong password cannot spend another user's budget;
  * - serialises requests per exact credential set, as the reference requires
  *   per account/username (error 8015 otherwise), and holds a credential set
  *   back for a while after a request timed out, since Webfleet may still be
@@ -40,12 +41,20 @@ interface Slots {
 /** Insertion order is last-use order: takeSlot re-inserts every key it records. */
 const sent = new Map<string, Slots>();
 
+export interface SlotLease {
+  /** Milliseconds until a slot is free. Non-zero means nothing was recorded. */
+  waitMs: number;
+  /** Undoes this lease's recording. No-op when waitMs > 0 or after a prior call. */
+  release: () => void;
+}
+
 /**
  * Records a request against every key if all of them are under `limit` in the
  * trailing window. Otherwise records nothing and returns the milliseconds
- * until the earliest key has room again.
+ * until the earliest key has room again. Call `release` when the request
+ * should not count (for example Webfleet rejected the credentials).
  */
-export function takeSlot(keys: readonly string[], limit: number, windowMs: number, now = Date.now()): number {
+export function takeSlot(keys: readonly string[], limit: number, windowMs: number, now = Date.now()): SlotLease {
   sweepExpired(now);
   let waitMs = 0;
   const recent = keys.map((key) => {
@@ -53,7 +62,7 @@ export function takeSlot(keys: readonly string[], limit: number, windowMs: numbe
     if (times.length >= limit) waitMs = Math.max(waitMs, times[0] + windowMs - now);
     return times;
   });
-  if (waitMs > 0) return waitMs;
+  if (waitMs > 0) return { waitMs, release: () => undefined };
   keys.forEach((key, i) => {
     sent.delete(key);
     sent.set(key, { windowMs, times: [...recent[i], now] });
@@ -62,7 +71,23 @@ export function takeSlot(keys: readonly string[], limit: number, windowMs: numbe
     if (sent.size <= MAX_SLOT_KEYS) break;
     sent.delete(oldest);
   }
-  return 0;
+  let released = false;
+  return {
+    waitMs: 0,
+    release: () => {
+      if (released) return;
+      released = true;
+      for (const key of keys) {
+        const slots = sent.get(key);
+        if (!slots) continue;
+        const idx = slots.times.lastIndexOf(now);
+        if (idx < 0) continue;
+        slots.times.splice(idx, 1);
+        if (slots.times.length === 0) sent.delete(key);
+        else sent.set(key, slots);
+      }
+    },
+  };
 }
 
 interface CacheEntry {

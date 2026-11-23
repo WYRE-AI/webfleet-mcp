@@ -45,7 +45,7 @@
         },
         {
           "name": "WEBFLEET_TOOL_TIERS",
-          "description": "Comma-separated tool tiers. Every tool is read-only, so the only valid value is read (the default). The X-Conduit-Tool-Tiers request header can only narrow this set.",
+          "description": "Comma-separated tool tiers: read, write, and/or admin. Default is read only (admin off). Every tool in this server is read-tier today. The X-Conduit-Tool-Tiers request header can only narrow this set.",
           "isRequired": false,
           "default": "read",
           "format": "string"

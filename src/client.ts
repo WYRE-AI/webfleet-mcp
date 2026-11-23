@@ -165,9 +165,9 @@ export async function webfleetGet(rawCreds: WebfleetCredentials, action: Action,
         seconds,
       );
     }
-    const waitMs = takeSlot([budget], limit, windowMs);
-    if (waitMs > 0) {
-      const seconds = Math.ceil(waitMs / 1000);
+    const lease = takeSlot([budget], limit, windowMs);
+    if (lease.waitMs > 0) {
+      const seconds = Math.ceil(lease.waitMs / 1000);
       throw new ThrottleError(
         `Not sent: WEBFLEET.connect allows ${describeLimit(action)} for ${action}, and these credentials have used that budget. Retry in ${seconds}s. (Exceeding the limit makes Webfleet block the action and can get API access reduced.)`,
         seconds,
@@ -179,6 +179,10 @@ export async function webfleetGet(rawCreds: WebfleetCredentials, action: Action,
       sent = await send(creds, action, url);
     } catch (err) {
       if (err instanceof UpstreamAbortError) holdOff(identity, TIMEOUT_BACKOFF_MS);
+      // A wrong password or revoked key must not spend another user's shared
+      // per-account budget (same account + API key). Auth/access failures are
+      // known only after Webfleet answers, so the slot is taken then refunded.
+      if (isAuthOrAccessFailure(err)) lease.release();
       throw err;
     }
     const { value, chars } = sent;
@@ -280,6 +284,13 @@ function decodeHeader(value: string | null): string {
 }
 
 const MAX_VENDOR_MESSAGE = 1000;
+
+/** Auth or access failures that must not keep a throttle slot (security review / CodeRabbit). */
+function isAuthOrAccessFailure(err: unknown): boolean {
+  if (!(err instanceof WebfleetApiError) || err instanceof UpstreamAbortError) return false;
+  if (err.status === 401 || err.status === 403) return true;
+  return err.code === '1101' || err.code === '1105' || err.code === '1106' || err.code === '8014' || err.code === '45';
+}
 
 /** Hints for the response codes an operator can act on (reference: "Response codes"). */
 function hintFor(status: number, code: string | undefined): string {
