@@ -19,6 +19,7 @@ Released versions are appended by semantic-release from Conventional Commits.
 
 ### Changed
 
+- Dev dependency `vitest` bumped to 4.1.12 (closes critical tinypool advisories from 3.x).
 - `webfleet_objects_list` no longer takes `report`; vehicles moved to their own `webfleet_vehicles_list` (`showVehicleReportExtern`).
 - `webfleet_raw_request` accepts only the fixed allowlist of read actions instead of the `show*`/`get*`/`pop*`/`geocode*`/`calc*`/`download*` prefixes. `pop*` consumed messages from a shared queue.
 - License is MIT, matching the WYRE MCP fleet (the scaffold's Apache-2.0 text was modified and not the canonical license).
@@ -30,6 +31,9 @@ Released versions are appended by semantic-release from Conventional Commits.
 
 ### Fixed
 
+- `MCP_ALLOW_INSECURE_DEV=1` is refused at startup when `NODE_ENV=production` (keap-mcp parity).
+- Env-mode passwords are trimmed the same way gateway `X-Webfleet-Password` headers are, so leading/trailing whitespace no longer differs by auth mode.
+- `webfleet_raw_request` sends boolean parameters as `1`/`0`, matching WEBFLEET.connect (e.g. `resolved` / `acknowledged` on `showEventReportExtern`).
 - A failed authentication or access check (HTTP 401/403 or WEBFLEET.connect codes 1101/1105/1106/8014/45) refunds the per-account throttle slot, so a wrong password cannot spend another user's shared budget for the same account and API key.
 - A malformed request target (for example `//[`) is answered with 400 instead of throwing before the Host and gateway checks and crashing the process.
 - `webfleet_events` sends `resolved` and `acknowledged` as `1`/`0`, the values the reference documents, instead of `true`/`false`.

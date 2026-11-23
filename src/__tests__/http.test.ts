@@ -125,6 +125,20 @@ describe('resolveHttpConfig (startup fails closed)', () => {
     expect(() => resolveHttpConfig({ MCP_ALLOW_INSECURE_DEV: '1', CONDUIT_S2S_SECRET: 'changeme' })).toThrow(StartupError);
   });
 
+  it('refuses MCP_ALLOW_INSECURE_DEV=1 when NODE_ENV=production', () => {
+    expect(() =>
+      resolveHttpConfig({ MCP_ALLOW_INSECURE_DEV: '1', NODE_ENV: 'production', AUTH_MODE: 'gateway' }),
+    ).toThrow(/MCP_ALLOW_INSECURE_DEV=1 is not allowed when NODE_ENV=production/);
+    expect(() =>
+      resolveHttpConfig({
+        MCP_ALLOW_INSECURE_DEV: '1',
+        NODE_ENV: 'production',
+        AUTH_MODE: 'gateway',
+        CONDUIT_S2S_SECRET: FAKE_S2S_SECRET,
+      }),
+    ).toThrow(/MCP_ALLOW_INSECURE_DEV=1 is not allowed when NODE_ENV=production/);
+  });
+
   const envVars = (c: typeof CREDS) => ({ WEBFLEET_ACCOUNT: c.account, WEBFLEET_USERNAME: c.username, WEBFLEET_PASSWORD: c.password, WEBFLEET_API_KEY: c.apiKey });
 
   it('env mode requires usable WEBFLEET_* credentials', () => {
@@ -195,6 +209,7 @@ describe('HTTP transport', () => {
     expect((await post(port, listTools, gatewayHeaders)).status).toBe(401);
     expect((await post(port, listTools, { ...gatewayHeaders, 'x-gateway-s2s': mint('wrong-secret-wrong-secret-wrong-secret') })).status).toBe(401);
     expect((await post(port, listTools, { ...gatewayHeaders, 'x-gateway-s2s': mint(FAKE_S2S_SECRET, Math.floor(Date.now() / 1000) - 3600) })).status).toBe(401);
+    expect((await post(port, listTools, { ...gatewayHeaders, 'x-gateway-s2s': mint(FAKE_S2S_SECRET, Math.floor(Date.now() / 1000) + 3600) })).status).toBe(401);
   });
 
   it('enforces MCP_ALLOWED_HOSTS', async () => {

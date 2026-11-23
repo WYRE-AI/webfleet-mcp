@@ -11,7 +11,9 @@ const MAX_VALUE = 1000;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 function paramValue(key: string, value: unknown): QueryValue {
-  if (typeof value === 'boolean') return value;
+  // WEBFLEET.connect documents boolean parameters with valid values 0/1
+  // (e.g. showEventReportExtern resolved/acknowledged), not true/false.
+  if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim() && value.length <= MAX_VALUE && !CONTROL.test(value)) return value.trim();
   throw new ArgumentError(`params.${key.slice(0, 64)} must be a non-empty string (max ${MAX_VALUE}, no control characters), a finite number, or a boolean.`);
@@ -30,7 +32,8 @@ export const rawRequestTool: ToolDef = {
     description:
       'Call one of the read-only WEBFLEET.connect actions this server allows, with caller-supplied parameters. ' +
       'Prefer the dedicated webfleet_* tools. account, apikey, action, lang, outputformat, useUTF8, and useISO8601 are set by the server; ' +
-      'username and password are only sent via HTTP Basic Auth and are rejected as parameters. Request limits, throttling, and caching are the same as the dedicated tools.',
+      'username and password are only sent via HTTP Basic Auth and are rejected as parameters. Boolean params are sent as 1/0 (WEBFLEET.connect). ' +
+      'Request limits, throttling, and caching are the same as the dedicated tools.',
     inputSchema: {
       type: 'object',
       properties: {

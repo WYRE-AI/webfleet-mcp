@@ -14,6 +14,7 @@ import { logger } from './utils/logger.js';
  * - refuses to start without a real CONDUIT_S2S_SECRET (>= 32 chars, not a
  *   known placeholder, not a repeated pattern) unless MCP_ALLOW_INSECURE_DEV=1,
  *   which binds 127.0.0.1 only;
+ * - MCP_ALLOW_INSECURE_DEV=1 is refused when NODE_ENV=production (keap-mcp parity);
  * - AUTH_MODE=gateway takes the connection only from the per-request
  *   X-Webfleet-Account/-Username/-Password/-Api-Key headers and never falls
  *   back to the process environment (the process is locked to gateway mode
@@ -67,6 +68,10 @@ function isLoopbackHost(host: string): boolean {
   return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
 }
 
+function isProductionEnv(env: NodeJS.ProcessEnv): boolean {
+  return (env.NODE_ENV ?? '').trim().toLowerCase() === 'production';
+}
+
 /** Placeholder, too short, or a short pattern repeated (e.g. "aaaa..." or "abcabc..."). */
 export function s2sSecretProblem(secret: string): string | null {
   if (KNOWN_PLACEHOLDER_SECRETS.has(secret.toLowerCase())) return 'is a known placeholder';
@@ -100,6 +105,12 @@ export function resolveHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpCon
   const configuredHost = (env.MCP_HTTP_HOST ?? '').trim();
   const secret = (env.CONDUIT_S2S_SECRET ?? '').trim();
   let host = configuredHost || LOOPBACK_HOST;
+
+  if (env.MCP_ALLOW_INSECURE_DEV === '1' && isProductionEnv(env)) {
+    throw new StartupError(
+      'Refusing to start HTTP server: MCP_ALLOW_INSECURE_DEV=1 is not allowed when NODE_ENV=production.',
+    );
+  }
 
   if (!secret) {
     if (env.MCP_ALLOW_INSECURE_DEV !== '1') {

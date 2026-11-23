@@ -100,6 +100,12 @@ const ROWS: Row[] = [
     action: 'showLogbook',
     params: [['objectno', '001'], ['range_pattern', 'd-1'], ['tripid', '42']],
   },
+  {
+    tool: 'webfleet_raw_request',
+    args: { action: 'showEventReportExtern', params: { objectno: '001', range_pattern: 'd0', resolved: false, acknowledged: true } },
+    action: 'showEventReportExtern',
+    params: [['objectno', '001'], ['range_pattern', 'd0'], ['resolved', '0'], ['acknowledged', '1']],
+  },
 ];
 
 beforeEach(() => setEnvCredentials());

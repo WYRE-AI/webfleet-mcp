@@ -24,7 +24,9 @@ export function validateCredentials(creds: Partial<WebfleetCredentials>): Webfle
   const account = field(creds.account, 'account', 256);
   const username = field(creds.username, 'username', 256);
   if (username.includes(':')) throw new CredentialError('The WEBFLEET.connect username is invalid: it may not contain ":".');
-  const password = field(creds.password, 'password', 1024, false);
+  // Trim the same way gateway headers are trimmed (headerValue), so env and
+  // gateway mode accept the same password string.
+  const password = field(creds.password, 'password', 1024);
   const apiKey = field(creds.apiKey, 'API key', API_KEY_LENGTH + 1);
   if (!/^[\x21-\x7e]+$/.test(apiKey) || apiKey.length !== API_KEY_LENGTH) {
     throw new CredentialError(`The WEBFLEET.connect API key is invalid: it must be exactly ${API_KEY_LENGTH} characters.`);

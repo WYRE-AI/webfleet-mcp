@@ -28,7 +28,7 @@ import {
 const GROUPS = 'webfleet_object_groups_list';
 
 let logSpy: ReturnType<typeof vi.spyOn>;
-const logged = () => logSpy.mock.calls.map((c) => c.map(String).join(' ')).join('\n');
+const logged = () => logSpy.mock.calls.map((c: unknown[]) => c.map(String).join(' ')).join('\n');
 
 beforeEach(() => {
   setEnvCredentials();
@@ -127,6 +127,15 @@ describe('URL building is fixed-host and injection-proof', () => {
 });
 
 describe('credential validation', () => {
+  it('trims leading and trailing password whitespace the same way gateway headers do', async () => {
+    setEnvCredentials({ ...CREDS, password: `  ${FAKE_PASSWORD}  ` });
+    const { calls } = mockWebfleet([always(() => jsonResponse([]))]);
+    const res = await getDefaultToolset().dispatch(GROUPS, {});
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers.authorization).toBe(basicOf(FAKE_USERNAME, FAKE_PASSWORD));
+  });
+
   it.each([
     [{ apiKey: 'too-short' }, /API key is invalid.*36/],
     [{ apiKey: `${FAKE_API_KEY}x` }, /API key is invalid/],
