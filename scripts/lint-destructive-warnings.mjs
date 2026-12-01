@@ -48,27 +48,50 @@ function* walk(dir) {
   }
 }
 
-// [start, end] of every object literal, from a real TypeScript parse so
-// braces in strings, templates, comments and regex literals never count.
-function objectRanges(file, src) {
-  const ranges = [];
-  const visit = (node) => {
-    if (ts.isObjectLiteralExpression(node)) ranges.push([node.getStart(sf), node.end - 1]);
-    ts.forEachChild(node, visit);
-  };
-  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  visit(sf);
-  return ranges;
+// Static text of a string or template literal (a template's leading chunk), else null.
+function literalText(node) {
+  if (!node) return null;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isTemplateExpression(node)) return node.head.text;
+  return null;
 }
 
-// The innermost object literal containing `index`, i.e. the tool definition
-// that owns the matched `name:`, whatever order its properties are in.
-function enclosingObject(src, pairs, index) {
-  let best = null;
-  for (const [open, close] of pairs) {
-    if (open < index && index < close && (!best || open > best[0])) best = [open, close];
+// The initializer of the object literal's own top-level property `key`.
+function prop(obj, key) {
+  for (const p of obj.properties) {
+    if (ts.isPropertyAssignment(p) && p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === key) {
+      return p.initializer;
+    }
   }
-  return best ? src.slice(best[0], best[1] + 1) : null;
+  return undefined;
+}
+
+// Every object literal with a string `name` property, from a real TypeScript
+// parse. Checks read only that object's own top-level `description` and
+// `annotations.destructiveHint`, so nested schema text, comments, strings in
+// other properties, and neighbouring tools can never satisfy them.
+function toolObjects(file, src) {
+  const out = [];
+  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const visit = (node) => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const name = prop(node, 'name');
+      if (name && (ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name))) {
+        const description = literalText(prop(node, 'description'));
+        const annotations = prop(node, 'annotations');
+        const hint = annotations && ts.isObjectLiteralExpression(annotations) ? prop(annotations, 'destructiveHint') : undefined;
+        out.push({
+          name: name.text,
+          line: sf.getLineAndCharacterOfPosition(name.getStart(sf)).line + 1,
+          hasWarningPrefix: description !== null && /^\s*⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(description),
+          hasDestructiveHint: hint?.kind === ts.SyntaxKind.TrueKeyword,
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
 }
 
 const roots = process.argv.slice(2);
@@ -78,30 +101,19 @@ let violations = 0;
 
 for (const root of roots) {
   for (const file of walk(resolve(root))) {
-    const src = readFileSync(file, 'utf8');
-    const pairs = objectRanges(file, src);
-    const nameRegex = /name:\s*['"]([a-zA-Z0-9_]+)['"]/g;
-    let match;
-    while ((match = nameRegex.exec(src)) !== null) {
-      const toolName = match[1];
-      const lower = toolName.toLowerCase();
-
+    for (const tool of toolObjects(file, readFileSync(file, 'utf8'))) {
+      const lower = tool.name.toLowerCase();
+      if (!/^[a-z0-9_]+$/.test(lower)) continue;
       if (SKIP_PATTERNS.some(p => p.test(lower))) continue;
       if (!DESTRUCTIVE_VERBS.some(v => lower.includes(v))) continue;
 
-      // Check only the tool's own object literal so it cannot borrow a neighbour's annotations.
-      const window = enclosingObject(src, pairs, match.index) ?? '';
-      const hasWarningPrefix = /⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(window);
-      const hasDestructiveHint = /destructiveHint\s*:\s*true/.test(window);
-
-      if (!hasWarningPrefix || !hasDestructiveHint) {
+      if (!tool.hasWarningPrefix || !tool.hasDestructiveHint) {
         violations++;
-        const lineNum = src.slice(0, match.index).split('\n').length;
         const missing = [
-          !hasWarningPrefix && 'description prefix (⚠ DESTRUCTIVE/HIGH-IMPACT)',
-          !hasDestructiveHint && 'annotations.destructiveHint: true',
+          !tool.hasWarningPrefix && 'description prefix (⚠ DESTRUCTIVE/HIGH-IMPACT)',
+          !tool.hasDestructiveHint && 'annotations.destructiveHint: true',
         ].filter(Boolean).join(' + ');
-        console.error(`${file}:${lineNum}  ${toolName}  missing: ${missing}`);
+        console.error(`${file}:${tool.line}  ${tool.name}  missing: ${missing}`);
       }
     }
   }

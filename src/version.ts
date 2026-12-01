@@ -6,6 +6,8 @@ function readVersion(): string {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
     return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
   } catch {
+    // Fixed text only: the raw exception could carry a path or other environment detail.
+    console.error('webfleet-mcp: could not read the version from package.json; reporting 0.0.0.');
     return '0.0.0';
   }
 }

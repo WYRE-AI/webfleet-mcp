@@ -196,6 +196,9 @@ export async function webfleetGet(rawCreds: WebfleetCredentials, action: Action,
 }
 
 async function send(creds: WebfleetCredentials, action: Action, url: URL): Promise<{ value: unknown; chars: number }> {
+  // A cancellation can abort with any reason, not only AbortError/TimeoutError.
+  const signal = requestSignal();
+  const aborted = (err: unknown) => signal.aborted || isAbort(err);
   let res: Response;
   try {
     res = await fetch(url, {
@@ -206,10 +209,10 @@ async function send(creds: WebfleetCredentials, action: Action, url: URL): Promi
         'user-agent': `webfleet-mcp/${VERSION}`,
       },
       redirect: 'manual',
-      signal: requestSignal(),
+      signal,
     });
   } catch (err) {
-    if (isAbort(err)) throw new UpstreamAbortError(`WEBFLEET.connect ${action} timed out or was cancelled.`);
+    if (aborted(err)) throw new UpstreamAbortError(`WEBFLEET.connect ${action} timed out or was cancelled.`);
     throw new WebfleetApiError(`Could not reach WEBFLEET.connect (network error${safeCauseCode(err)}).`);
   }
 
@@ -223,7 +226,7 @@ async function send(creds: WebfleetCredentials, action: Action, url: URL): Promi
     text = (await readBoundedText(res, maxUpstreamBytes())).trim();
   } catch (err) {
     if (err instanceof WebfleetApiError) throw err;
-    if (isAbort(err)) throw new UpstreamAbortError(`WEBFLEET.connect ${action} timed out or was cancelled (HTTP ${res.status}).`, res.status);
+    if (aborted(err)) throw new UpstreamAbortError(`WEBFLEET.connect ${action} timed out or was cancelled (HTTP ${res.status}).`, res.status);
     throw new WebfleetApiError(`Could not read the WEBFLEET.connect response (network error${safeCauseCode(err)}, HTTP ${res.status}).`, res.status);
   }
   const headerCode = res.headers.get('x-webfleet-errorcode')?.trim();
@@ -235,7 +238,7 @@ async function send(creds: WebfleetCredentials, action: Action, url: URL): Promi
   if (vendor && EMPTY_RESULT_CODES.has(vendor.code)) return { value: [], chars: 2 };
   if (vendor || !res.ok) throw vendorError(action, res.status, vendor?.code, vendor?.message || text);
   if (!text) return { value: [], chars: 2 };
-  if (!parsed.json) throw new WebfleetApiError(`WEBFLEET.connect returned a non-JSON body for ${action}.`, res.status);
+  if (!parsed.json) throw new WebfleetApiError(`WEBFLEET.connect returned a non-JSON body for ${action} (HTTP ${res.status}).`, res.status);
   return { value: parsed.value, chars: text.length };
 }
 
@@ -323,7 +326,10 @@ function vendorError(action: Action, status: number, code: string | undefined, m
 /** Reads a response body as text, cancelling the stream as soon as it exceeds maxBytes. */
 async function readBoundedText(res: Response, maxBytes: number): Promise<string> {
   const tooLarge = () =>
-    new WebfleetApiError(`WEBFLEET.connect response exceeded ${maxBytes} bytes; narrow the request with filters, columnfilter, or a shorter date range.`);
+    new WebfleetApiError(
+      `WEBFLEET.connect response exceeded ${maxBytes} bytes (HTTP ${res.status}); narrow the request with filters, columnfilter, or a shorter date range.`,
+      res.status,
+    );
   const declared = Number.parseInt(res.headers.get('content-length') ?? '', 10);
   if (Number.isFinite(declared) && declared > maxBytes) {
     await res.body?.cancel().catch(() => undefined);

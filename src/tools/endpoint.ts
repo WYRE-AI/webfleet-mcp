@@ -171,6 +171,12 @@ function checkDateRange(args: ToolArgs, mode: NonNullable<Endpoint['dateRange']>
   if (pattern === 'ud' && !has('rangefrom_string')) throw new ArgumentError('range_pattern=ud requires rangefrom_string and rangeto_string.');
   if (has('month') && !has('year')) throw new ArgumentError('month requires year.');
   if (has('day') && !has('month')) throw new ArgumentError('day requires year and month.');
+  if (has('day')) {
+    const [y, m, d] = [args.year, args.month, args.day].map(Number);
+    if (Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d) && new Date(Date.UTC(y, m - 1, d)).getUTCDate() !== d) {
+      throw new ArgumentError(`year/month/day is not a calendar date (${y}-${m}-${d}).`);
+    }
+  }
   if (has('year') && (has('range_pattern') || has('rangefrom_string'))) {
     throw new ArgumentError('year/month/day replace range_pattern and rangefrom_string/rangeto_string; give only one form.');
   }

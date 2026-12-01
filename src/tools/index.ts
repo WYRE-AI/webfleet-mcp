@@ -39,7 +39,12 @@ function isKnownError(err: unknown): err is Error {
 
 /** Only messages this server wrote are shown; anything unexpected becomes a generic message (and is logged redacted). */
 function describeError(err: unknown): string {
-  return isKnownError(err) ? err.message : 'Unexpected internal error while calling WEBFLEET.connect.';
+  if (!isKnownError(err)) return 'Unexpected internal error while calling WEBFLEET.connect.';
+  // Every vendor failure carries the upstream HTTP status, even if its message was written without it.
+  if (err instanceof WebfleetApiError && err.status !== undefined && !err.message.includes(`HTTP ${err.status}`)) {
+    return `${err.message} (HTTP ${err.status})`;
+  }
+  return err.message;
 }
 
 export function buildToolset(tiers: ReadonlySet<ToolTier>): Toolset {
