@@ -5,6 +5,7 @@
  */
 export type ToolTier = 'read' | 'write' | 'admin';
 
+/** Every tier the fleet contract defines, in narrowing order. Used to validate WEBFLEET_TOOL_TIERS and the tier header. */
 export const ALL_TIERS: readonly ToolTier[] = ['read', 'write', 'admin'];
 
 /** Admin (and write) stay off unless explicitly configured. */
@@ -44,6 +45,7 @@ function positiveInt(raw: string | undefined, fallback: number, max: number): nu
   return Math.min(n, max);
 }
 
+/** Largest MCP request body (bytes) the HTTP transport accepts before answering 413. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 /**
@@ -57,6 +59,11 @@ export function requestTimeoutMs(): number {
   return positiveInt(process.env.WEBFLEET_REQUEST_TIMEOUT_MS, 300_000, 300_000);
 }
 
+/**
+ * Character limit for one tool result after redaction (from WEBFLEET_MAX_RESPONSE_CHARS).
+ * The unit is JavaScript string characters. Default 60,000, capped at 1,000,000.
+ * A missing, non-numeric, zero or negative value falls back to the default.
+ */
 export function maxResponseChars(): number {
   return positiveInt(process.env.WEBFLEET_MAX_RESPONSE_CHARS, 60_000, 1_000_000);
 }
@@ -66,6 +73,7 @@ export function maxUpstreamBytes(): number {
   return positiveInt(process.env.WEBFLEET_MAX_UPSTREAM_BYTES, 4 * 1024 * 1024, 128 * 1024 * 1024);
 }
 
+/** `gateway`: per-request credentials from Conduit headers. `env`: one connection from WEBFLEET_* env vars. */
 export type AuthMode = 'gateway' | 'env';
 
 /**

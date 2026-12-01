@@ -24,6 +24,7 @@ import { logger } from './utils/logger.js';
  */
 
 const LOOPBACK_HOST = '127.0.0.1';
+/** Minimum length of CONDUIT_S2S_SECRET accepted at startup. */
 export const MIN_S2S_SECRET_LENGTH = 32;
 
 /** Request headers carrying the tenant's connection in gateway mode. Node lowercases incoming header names. */
@@ -51,10 +52,12 @@ const KNOWN_PLACEHOLDER_SECRETS = new Set([
   'conduit-s2s-secret',
 ]);
 
+/** Thrown by {@link resolveHttpConfig} when the HTTP transport must not start. Its message never contains a secret. */
 export class StartupError extends Error {}
 
 export type { AuthMode };
 
+/** Validated HTTP transport settings, normally produced by {@link resolveHttpConfig}. */
 export interface HttpConfig {
   s2sSecret: string;
   host: string;
@@ -217,6 +220,13 @@ function tierHeader(req: IncomingMessage): string | undefined {
   return Array.isArray(raw) ? raw.join(',') : raw;
 }
 
+/**
+ * Starts the Streamable HTTP MCP listener (`/mcp` behind S2S verification, `/health` for liveness).
+ * With no argument it calls {@link resolveHttpConfig}, which validates the secret, AUTH_MODE and the bind host.
+ * A caller-supplied `HttpConfig` bypasses that validation, including the secret checks and the
+ * insecure-dev loopback forcing and its NODE_ENV=production refusal, so only pass one that came
+ * from `resolveHttpConfig`.
+ */
 export async function startHttpServer(config: HttpConfig = resolveHttpConfig()): Promise<Server> {
   if (config.authMode === 'gateway') lockGatewayMode();
   const toolset = getDefaultToolset();

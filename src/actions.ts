@@ -9,14 +9,17 @@
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
+/** A documented WEBFLEET.connect request limit: `limit` requests per `windowMs`. */
 export interface ActionLimit {
   /** Requests allowed per window. */
   limit: number;
+  /** Window length in milliseconds. */
   windowMs: number;
 }
 
 const perMinute = (limit: number): ActionLimit => ({ limit, windowMs: MINUTE });
 
+/** The read-only action allowlist, mapping each WEBFLEET.connect action to its documented request limit. */
 export const ACTIONS = {
   showObjectReportExtern: perMinute(6),
   showVehicleReportExtern: perMinute(10),
@@ -48,14 +51,21 @@ export const ACTIONS = {
   showMessages: perMinute(10),
 } as const satisfies Record<string, ActionLimit>;
 
+/** An allowlisted WEBFLEET.connect action name. */
 export type Action = keyof typeof ACTIONS;
 
+/** Every allowlisted action name, in table order. */
 export const ACTION_NAMES = Object.keys(ACTIONS) as Action[];
 
+/** Type guard: true only for a string that is an own key of {@link ACTIONS}. */
 export function isAllowedAction(value: unknown): value is Action {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ACTIONS, value);
 }
 
+/**
+ * Formats an action's limit for tool descriptions and errors, e.g. "6 requests/minute".
+ * The caller must pass an allowlisted {@link Action} (check with {@link isAllowedAction} first).
+ */
 export function describeLimit(action: Action): string {
   const { limit, windowMs } = ACTIONS[action];
   const unit = windowMs === HOUR ? 'hour' : 'minute';
