@@ -64,7 +64,10 @@ for (const root of roots) {
       if (SKIP_PATTERNS.some(p => p.test(lower))) continue;
       if (!DESTRUCTIVE_VERBS.some(v => lower.includes(v))) continue;
 
-      const window = src.slice(match.index, match.index + 1200);
+      // Stop at the next tool's `name:` so a tool cannot borrow a neighbour's annotations.
+      const rest = src.slice(match.index + match[0].length);
+      const nextName = rest.search(/name:\s*['"][a-zA-Z0-9_]+['"]/);
+      const window = src.slice(match.index, match.index + match[0].length + (nextName === -1 ? 1200 : Math.min(nextName, 1200)));
       const hasWarningPrefix = /⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(window);
       const hasDestructiveHint = /destructiveHint\s*:\s*true/.test(window);
 

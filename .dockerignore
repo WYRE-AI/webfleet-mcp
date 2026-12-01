@@ -29,7 +29,6 @@ scripts
 evals
 docs
 *.md
-LICENSE
 docker-compose.yml
 .gitleaks.toml
 eslint.config.js

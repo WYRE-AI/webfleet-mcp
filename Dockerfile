@@ -3,7 +3,7 @@ FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15
 
 WORKDIR /app
 
-COPY package*.json ./
+COPY package*.json LICENSE ./
 RUN npm ci --ignore-scripts
 
 COPY tsconfig.json tsup.config.ts ./
@@ -19,6 +19,7 @@ RUN apk -U upgrade --no-cache \
 WORKDIR /app
 
 COPY --from=builder --chown=webfleet:webfleet /app/package.json ./
+COPY --from=builder --chown=webfleet:webfleet /app/LICENSE ./
 COPY --from=builder --chown=webfleet:webfleet /app/dist ./dist
 COPY --from=builder --chown=webfleet:webfleet /app/node_modules ./node_modules
 

@@ -12,6 +12,11 @@ describe('redaction', () => {
     expect(redactText('Authorization: Bearer abc.def-ghi')).toBe(`Authorization: ${REDACTED}`);
   });
 
+  it('keeps free text that merely starts with Basic or Bearer', () => {
+    expect(redactText('{"plan":"Basic Plan","note":"Basic Service due"}')).toBe('{"plan":"Basic Plan","note":"Basic Service due"}');
+    expect(redactText('Bearer Bonds')).toBe('Bearer Bonds');
+  });
+
   it('keeps fleet data such as object numbers, driver ids, and trip ids', () => {
     const rows = [{ objectno: '001', objectuid: 'uid-1', driverno: 'D7', tripid: 1000001, licenseplatenumber: 'AB-123-C' }];
     expect(JSON.parse(renderSafe(rows, 10_000))).toEqual(rows);

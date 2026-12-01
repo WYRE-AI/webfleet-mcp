@@ -150,13 +150,15 @@ describe('resolveHttpConfig (startup fails closed)', () => {
 
   it('a startup error never echoes a credential', () => {
     const bad = { ...CREDS, apiKey: `${FAKE_API_KEY}-x` };
+    let caught: unknown;
     try {
       resolveHttpConfig({ CONDUIT_S2S_SECRET: FAKE_S2S_SECRET, AUTH_MODE: 'env', ...envVars(bad) });
-      expect.unreachable();
     } catch (err) {
-      expect((err as Error).message).not.toContain(bad.apiKey);
-      expect((err as Error).message).not.toContain(FAKE_PASSWORD);
+      caught = err;
     }
+    expect(caught).toBeInstanceOf(StartupError);
+    expect((caught as Error).message).not.toContain(bad.apiKey);
+    expect((caught as Error).message).not.toContain(FAKE_PASSWORD);
   });
 
   it('rejects unknown AUTH_MODE', () => {

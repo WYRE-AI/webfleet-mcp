@@ -166,7 +166,8 @@ function hostAllowed(req: IncomingMessage, allowed: ReadonlySet<string> | null):
   const host = (req.headers.host ?? '').trim().toLowerCase();
   if (!host) return false;
   if (allowed.has(host)) return true;
-  const withoutPort = host.replace(/^\[([^\]]+)\](:\d+)?$/, '$1').replace(/:\d+$/, '');
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(host);
+  const withoutPort = bracketed ? bracketed[1] : host.replace(/:\d+$/, '');
   return allowed.has(withoutPort);
 }
 

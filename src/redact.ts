@@ -31,11 +31,22 @@ export function redactValue(value: unknown, depth = 0): unknown {
   return value;
 }
 
-const TEXT_PATTERNS: Array<[RegExp, string]> = [
-  [/\b(apikey|password|passwd|sessiontoken)=[^&\s"']+/gi, `$1=${REDACTED}`],
-  [/\bBasic\s+[A-Za-z0-9+/]{4,}=*/g, REDACTED],
-  [/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, REDACTED],
-];
+const TEXT_PATTERNS: Array<[RegExp, string]> = [[/\b(apikey|password|passwd|sessiontoken)=[^&\s"']+/gi, `$1=${REDACTED}`]];
+
+/**
+ * `Basic`/`Bearer` values are redacted only when they look like a token, so
+ * fleet free text such as "Basic Plan" or "Bearer Bonds" survives intact.
+ * A Basic token decodes to `user:password`; a Bearer token carries a digit
+ * or punctuation, or is long.
+ */
+const BASIC_TOKEN = /\bBasic\s+([A-Za-z0-9+/]{4,}=*)/g;
+const BEARER_TOKEN = /\bBearer\s+([A-Za-z0-9._~+/-]+=*)/gi;
+
+function redactAuthSchemes(text: string): string {
+  return text
+    .replace(BASIC_TOKEN, (match, token: string) => (Buffer.from(token, 'base64').toString('latin1').includes(':') ? REDACTED : match))
+    .replace(BEARER_TOKEN, (match, token: string) => (token.length >= 20 || /[0-9._~+/=-]/.test(token) ? REDACTED : match));
+}
 
 /**
  * Pattern-based redaction plus exact removal of any secrets known for this
@@ -46,6 +57,7 @@ export function redactText(text: string, knownSecrets: readonly (string | undefi
   let out = text;
   const forms = knownSecrets.flatMap((s) => (s && s.length >= 4 ? [s, JSON.stringify(s).slice(1, -1), encodeURIComponent(s)] : []));
   for (const secret of forms.sort((a, b) => b.length - a.length)) out = out.split(secret).join(REDACTED);
+  out = redactAuthSchemes(out);
   for (const [pattern, replacement] of TEXT_PATTERNS) out = out.replace(pattern, replacement);
   return out;
 }
