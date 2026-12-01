@@ -12,9 +12,15 @@ describe('redaction', () => {
     expect(redactText('Authorization: Bearer abc.def-ghi')).toBe(`Authorization: ${REDACTED}`);
   });
 
+  it('redacts any Bearer value inside an Authorization header, however short', () => {
+    expect(redactText('Authorization: Bearer abcdef')).toBe(`Authorization: ${REDACTED}`);
+    expect(redactText('{"authorization":"Bearer abcdef"}')).toBe(`{"authorization":"${REDACTED}"}`);
+  });
+
   it('keeps free text that merely starts with Basic or Bearer', () => {
     expect(redactText('{"plan":"Basic Plan","note":"Basic Service due"}')).toBe('{"plan":"Basic Plan","note":"Basic Service due"}');
     expect(redactText('Bearer Bonds')).toBe('Bearer Bonds');
+    expect(redactText('We hold Bearer Bonds.')).toBe('We hold Bearer Bonds.');
   });
 
   it('keeps fleet data such as object numbers, driver ids, and trip ids', () => {

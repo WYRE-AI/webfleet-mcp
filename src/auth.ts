@@ -1,3 +1,4 @@
+import { MIN_SECRET_LENGTH } from './redact.js';
 import { CredentialError, type WebfleetCredentials } from './types.js';
 
 export const API_KEY_LENGTH = 36;
@@ -27,6 +28,11 @@ export function validateCredentials(creds: Partial<WebfleetCredentials>): Webfle
   // Trim the same way gateway headers are trimmed (headerValue), so env and
   // gateway mode accept the same password string.
   const password = field(creds.password, 'password', 1024);
+  // Redaction cannot safely remove shorter strings from output, so a short
+  // password echoed in a vendor error would leak.
+  if (password.length < MIN_SECRET_LENGTH) {
+    throw new CredentialError(`The WEBFLEET.connect password is invalid: it must be at least ${MIN_SECRET_LENGTH} characters.`);
+  }
   const apiKey = field(creds.apiKey, 'API key', API_KEY_LENGTH + 1);
   if (!/^[\x21-\x7e]+$/.test(apiKey) || apiKey.length !== API_KEY_LENGTH) {
     throw new CredentialError(`The WEBFLEET.connect API key is invalid: it must be exactly ${API_KEY_LENGTH} characters.`);

@@ -31,21 +31,34 @@ export function redactValue(value: unknown, depth = 0): unknown {
   return value;
 }
 
+/**
+ * Shortest secret removed by exact match. Shorter strings would shred
+ * ordinary output, so validateCredentials refuses passwords below this.
+ */
+export const MIN_SECRET_LENGTH = 4;
+
 const TEXT_PATTERNS: Array<[RegExp, string]> = [[/\b(apikey|password|passwd|sessiontoken)=[^&\s"']+/gi, `$1=${REDACTED}`]];
 
 /**
- * `Basic`/`Bearer` values are redacted only when they look like a token, so
- * fleet free text such as "Basic Plan" or "Bearer Bonds" survives intact.
- * A Basic token decodes to `user:password`; a Bearer token carries a digit
- * or punctuation, or is long.
+ * Outside an `Authorization` header, `Basic`/`Bearer` values are redacted
+ * only when they look like a token, so fleet free text such as "Basic Plan"
+ * or "Bearer Bonds." survives intact. A Basic token decodes to
+ * `user:password`; a Bearer token carries a digit or punctuation (ignoring
+ * sentence-ending dots), or is long. Inside an `Authorization` header any
+ * Bearer value is redacted.
  */
+const AUTH_HEADER_BEARER = /\b(Authorization["']?\s*[:=]\s*["']?)Bearer\s+[A-Za-z0-9._~+/-]+=*/gi;
 const BASIC_TOKEN = /\bBasic\s+([A-Za-z0-9+/]{4,}=*)/g;
 const BEARER_TOKEN = /\bBearer\s+([A-Za-z0-9._~+/-]+=*)/gi;
 
 function redactAuthSchemes(text: string): string {
   return text
+    .replace(AUTH_HEADER_BEARER, `$1${REDACTED}`)
     .replace(BASIC_TOKEN, (match, token: string) => (Buffer.from(token, 'base64').toString('latin1').includes(':') ? REDACTED : match))
-    .replace(BEARER_TOKEN, (match, token: string) => (token.length >= 20 || /[0-9._~+/=-]/.test(token) ? REDACTED : match));
+    .replace(BEARER_TOKEN, (match, token: string) => {
+      const core = token.replace(/\.+$/, '');
+      return core.length >= 20 || /[0-9._~+/=-]/.test(core) ? REDACTED + token.slice(core.length) : match;
+    });
 }
 
 /**
@@ -55,7 +68,7 @@ function redactAuthSchemes(text: string): string {
  */
 export function redactText(text: string, knownSecrets: readonly (string | undefined)[] = []): string {
   let out = text;
-  const forms = knownSecrets.flatMap((s) => (s && s.length >= 4 ? [s, JSON.stringify(s).slice(1, -1), encodeURIComponent(s)] : []));
+  const forms = knownSecrets.flatMap((s) => (s && s.length >= MIN_SECRET_LENGTH ? [s, JSON.stringify(s).slice(1, -1), encodeURIComponent(s)] : []));
   for (const secret of forms.sort((a, b) => b.length - a.length)) out = out.split(secret).join(REDACTED);
   out = redactAuthSchemes(out);
   for (const [pattern, replacement] of TEXT_PATTERNS) out = out.replace(pattern, replacement);

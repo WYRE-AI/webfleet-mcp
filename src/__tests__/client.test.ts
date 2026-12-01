@@ -142,6 +142,7 @@ describe('credential validation', () => {
     [{ apiKey: 'test apikey with spaces 000000000000' }, /API key is invalid/],
     [{ username: 'user:name' }, /username is invalid/],
     [{ password: 'pa\r\nss' }, /password is invalid/],
+    [{ password: ' p9! ' }, /password is invalid.*at least 4/],
   ])('rejects %j without calling upstream and without echoing the value', async (override, why) => {
     setEnvCredentials({ ...CREDS, ...override });
     const { calls } = mockWebfleet([always(() => jsonResponse([]))]);
