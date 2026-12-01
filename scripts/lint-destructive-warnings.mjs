@@ -9,6 +9,7 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import ts from 'typescript';
 
 const DESTRUCTIVE_VERBS = [
   'delete', 'remove', 'destroy', 'wipe', 'purge', 'drop',
@@ -47,30 +48,17 @@ function* walk(dir) {
   }
 }
 
-// Matched `{`/`}` pairs in source order, skipping braces inside string,
-// template and comment text.
-function bracePairs(src) {
-  const pairs = [];
-  const stack = [];
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (c === '/' && src[i + 1] === '/') {
-      const end = src.indexOf('\n', i);
-      i = end === -1 ? src.length : end;
-    } else if (c === '/' && src[i + 1] === '*') {
-      const end = src.indexOf('*/', i + 2);
-      i = end === -1 ? src.length : end + 1;
-    } else if (c === '"' || c === "'" || c === '`') {
-      for (i++; i < src.length && src[i] !== c; i++) {
-        if (src[i] === '\\') i++;
-      }
-    } else if (c === '{') {
-      stack.push(i);
-    } else if (c === '}' && stack.length > 0) {
-      pairs.push([stack.pop(), i]);
-    }
-  }
-  return pairs;
+// [start, end] of every object literal, from a real TypeScript parse so
+// braces in strings, templates, comments and regex literals never count.
+function objectRanges(file, src) {
+  const ranges = [];
+  const visit = (node) => {
+    if (ts.isObjectLiteralExpression(node)) ranges.push([node.getStart(sf), node.end - 1]);
+    ts.forEachChild(node, visit);
+  };
+  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  visit(sf);
+  return ranges;
 }
 
 // The innermost object literal containing `index`, i.e. the tool definition
@@ -91,7 +79,7 @@ let violations = 0;
 for (const root of roots) {
   for (const file of walk(resolve(root))) {
     const src = readFileSync(file, 'utf8');
-    const pairs = bracePairs(src);
+    const pairs = objectRanges(file, src);
     const nameRegex = /name:\s*['"]([a-zA-Z0-9_]+)['"]/g;
     let match;
     while ((match = nameRegex.exec(src)) !== null) {
