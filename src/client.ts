@@ -64,11 +64,15 @@ export function knownSecrets(): string[] {
   const out: string[] = [];
   for (const c of [credentialStore.getStore(), envCredentials()]) {
     if (!c) continue;
-    const password = c.password;
     const apiKey = c.apiKey?.trim();
-    if (password) out.push(password);
     if (apiKey) out.push(apiKey);
-    if (c.username && password) out.push(basicToken({ username: c.username.trim(), password }));
+    // validateCredentials trims the password before it is sent, so register
+    // both the raw and the trimmed value (and their Basic tokens).
+    for (const password of new Set([c.password, c.password?.trim()])) {
+      if (!password) continue;
+      out.push(password);
+      if (c.username) out.push(basicToken({ username: c.username.trim(), password }));
+    }
   }
   return out;
 }

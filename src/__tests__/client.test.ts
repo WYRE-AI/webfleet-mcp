@@ -282,6 +282,18 @@ describe('credentials never leak', () => {
     expect(text).toContain('[REDACTED]');
   });
 
+  it('a padded env password is redacted in its trimmed form, as is the Basic token sent upstream', async () => {
+    setEnvCredentials({ ...CREDS, password: `  ${FAKE_PASSWORD}  ` });
+    mockWebfleet([always(() => webfleetError('60', `echo ${FAKE_PASSWORD} ${basic}`))]);
+    const res = await getDefaultToolset().dispatch(GROUPS, {});
+    const text = textOf(res);
+    expect(res.isError).toBe(true);
+    for (const secret of [FAKE_PASSWORD, basic]) {
+      expect(text).not.toContain(secret);
+      expect(logged()).not.toContain(secret);
+    }
+  });
+
   it('is redacted from successful output that happens to contain it', async () => {
     mockWebfleet([always(() => jsonResponse([{ note: `key ${FAKE_API_KEY}`, password: 'p4ss-in-a-row' }]))]);
     const text = textOf(await getDefaultToolset().dispatch(GROUPS, {}));
