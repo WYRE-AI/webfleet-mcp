@@ -47,6 +47,42 @@ function* walk(dir) {
   }
 }
 
+// Matched `{`/`}` pairs in source order, skipping braces inside string,
+// template and comment text.
+function bracePairs(src) {
+  const pairs = [];
+  const stack = [];
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') {
+      const end = src.indexOf('\n', i);
+      i = end === -1 ? src.length : end;
+    } else if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? src.length : end + 1;
+    } else if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < src.length && src[i] !== c; i++) {
+        if (src[i] === '\\') i++;
+      }
+    } else if (c === '{') {
+      stack.push(i);
+    } else if (c === '}' && stack.length > 0) {
+      pairs.push([stack.pop(), i]);
+    }
+  }
+  return pairs;
+}
+
+// The innermost object literal containing `index`, i.e. the tool definition
+// that owns the matched `name:`, whatever order its properties are in.
+function enclosingObject(src, pairs, index) {
+  let best = null;
+  for (const [open, close] of pairs) {
+    if (open < index && index < close && (!best || open > best[0])) best = [open, close];
+  }
+  return best ? src.slice(best[0], best[1] + 1) : null;
+}
+
 const roots = process.argv.slice(2);
 if (roots.length === 0) roots.push('.');
 
@@ -55,6 +91,7 @@ let violations = 0;
 for (const root of roots) {
   for (const file of walk(resolve(root))) {
     const src = readFileSync(file, 'utf8');
+    const pairs = bracePairs(src);
     const nameRegex = /name:\s*['"]([a-zA-Z0-9_]+)['"]/g;
     let match;
     while ((match = nameRegex.exec(src)) !== null) {
@@ -64,10 +101,8 @@ for (const root of roots) {
       if (SKIP_PATTERNS.some(p => p.test(lower))) continue;
       if (!DESTRUCTIVE_VERBS.some(v => lower.includes(v))) continue;
 
-      // Stop at the next tool's `name:` so a tool cannot borrow a neighbour's annotations.
-      const rest = src.slice(match.index + match[0].length);
-      const nextName = rest.search(/name:\s*['"][a-zA-Z0-9_]+['"]/);
-      const window = src.slice(match.index, match.index + match[0].length + (nextName === -1 ? 1200 : Math.min(nextName, 1200)));
+      // Check only the tool's own object literal so it cannot borrow a neighbour's annotations.
+      const window = enclosingObject(src, pairs, match.index) ?? '';
       const hasWarningPrefix = /⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(window);
       const hasDestructiveHint = /destructiveHint\s*:\s*true/.test(window);
 
