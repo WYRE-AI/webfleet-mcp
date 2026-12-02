@@ -50,20 +50,50 @@ function* walk(dir) {
 
 // Static text of a string or template literal (a template's leading chunk), else null.
 function literalText(node) {
-  if (!node) return null;
+  if (!node || node === UNRESOLVED) return null;
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
   if (ts.isTemplateExpression(node)) return node.head.text;
   return null;
 }
 
-// The initializer of the object literal's own top-level property `key`.
-function prop(obj, key) {
+// Marks a property whose final value cannot be read statically.
+const UNRESOLVED = Symbol('unresolved');
+
+function isKey(p, key) {
+  return p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === key;
+}
+
+// The initializer of the object literal's own top-level property `key`, as
+// the first explicit assignment. Used only to identify tools by name.
+function ownProp(obj, key) {
   for (const p of obj.properties) {
-    if (ts.isPropertyAssignment(p) && p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === key) {
-      return p.initializer;
-    }
+    if (ts.isPropertyAssignment(p) && isKey(p, key)) return p.initializer;
   }
   return undefined;
+}
+
+// The effective initializer of `key` after applying properties and spreads in
+// source order, as JavaScript does. A later spread of an object literal is
+// resolved recursively; any other spread (identifier, call, conditional) or a
+// non-literal member for `key` could replace the value, so it yields
+// UNRESOLVED and the check it feeds fails.
+function prop(obj, key) {
+  let value;
+  for (const p of obj.properties) {
+    if (ts.isSpreadAssignment(p)) {
+      let e = p.expression;
+      while (ts.isParenthesizedExpression(e)) e = e.expression;
+      if (ts.isObjectLiteralExpression(e)) {
+        const inner = prop(e, key);
+        if (inner !== undefined) value = inner;
+      } else {
+        value = UNRESOLVED;
+      }
+    } else if (isKey(p, key)) {
+      value = ts.isPropertyAssignment(p) ? p.initializer : UNRESOLVED;
+    }
+  }
+  return value;
 }
 
 // Every object literal with a string `name` property, from a real TypeScript
@@ -75,7 +105,7 @@ function toolObjects(file, src) {
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const visit = (node) => {
     if (ts.isObjectLiteralExpression(node)) {
-      const name = prop(node, 'name');
+      const name = ownProp(node, 'name');
       if (name && (ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name))) {
         const description = literalText(prop(node, 'description'));
         const annotations = prop(node, 'annotations');
@@ -84,7 +114,7 @@ function toolObjects(file, src) {
           name: name.text,
           line: sf.getLineAndCharacterOfPosition(name.getStart(sf)).line + 1,
           hasWarningPrefix: description !== null && /^\s*⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(description),
-          hasDestructiveHint: hint?.kind === ts.SyntaxKind.TrueKeyword,
+          hasDestructiveHint: hint !== undefined && hint !== UNRESOLVED && hint.kind === ts.SyntaxKind.TrueKeyword,
         });
       }
     }
