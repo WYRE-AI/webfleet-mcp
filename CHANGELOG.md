@@ -23,6 +23,7 @@ Released versions are appended by semantic-release from Conventional Commits.
 - `webfleet_objects_list` no longer takes `report`; vehicles moved to their own `webfleet_vehicles_list` (`showVehicleReportExtern`).
 - `webfleet_raw_request` accepts only the fixed allowlist of read actions instead of the `show*`/`get*`/`pop*`/`geocode*`/`calc*`/`download*` prefixes. `pop*` consumed messages from a shared queue.
 - License is MIT, matching the WYRE MCP fleet (the scaffold's Apache-2.0 text was modified and not the canonical license).
+- Release images are now signed with cosign keyless signing (Sigstore, GitHub OIDC), by digest. The release workflow pin moves to `WYRE-AI/reusable-workflows@4c8ca03`, and the caller grants `actions: read` where it was missing. See "Verifying the image" in the README.
 
 ### Removed
 
